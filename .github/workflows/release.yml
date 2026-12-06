@@ -31,16 +31,96 @@ jobs:
         working-directory: Murmur
         run: swift test
 
+      # Signing and notarization need the Apple secrets. Without them the
+      # build is ad hoc signed, has no update feed, and is not notarized.
+      - name: Import the Developer ID certificate
+        id: signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          # A step's `if` cannot read secrets, so the flags go out as outputs.
+          echo "notarize=$([ -n "$APPLE_ID" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "feed=$([ -n "$SPARKLE_PRIVATE_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No Apple certificate configured; building an ad-hoc signed app"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -f pkcs12 -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security find-identity -v -p codesigning "$keychain" | grep -F -- "\"$APPLE_SIGNING_IDENTITY\""
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
       # The script builds, assembles, signs and packages; it is the same one
       # used for local release builds.
       - name: Build app bundle and DMG
         working-directory: Murmur
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
+          APPLE_SIGNING_IDENTITY: ${{ steps.signing.outputs.enabled == 'true' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
         run: ./Scripts/build-release.sh "$VERSION"
+
+      - name: Notarize the DMG
+        if: steps.signing.outputs.enabled == 'true' && steps.signing.outputs.notarize == 'true'
+        working-directory: Murmur
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: ./Scripts/notarize-dmg.sh "dist/Murmur-${VERSION}.dmg"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: Murmur/dist/Murmur-${{ steps.version.outputs.VERSION }}.dmg
           generate_release_notes: true
+          prerelease: ${{ contains(steps.version.outputs.VERSION, '-') }}
+
+      # The feed lives on the gh-pages branch. Only plain X.Y.Z releases that
+      # were signed and notarized reach it; Sparkle verifies the feed and the
+      # DMG against the public key in the app.
+      - name: Publish the signed update feed
+        if: steps.signing.outputs.enabled == 'true' && steps.signing.outputs.notarize == 'true' && steps.signing.outputs.feed == 'true' && !contains(steps.version.outputs.VERSION, '-')
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          dmg="Murmur/dist/Murmur-${VERSION}.dmg"
+          sdk="$(.github/scripts/prepare-sparkle.sh)"
+          signature="$(printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sdk/bin/sign_update" --ed-key-file - -p "$dmg")"
+          pages="$RUNNER_TEMP/pages"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git clone --quiet --branch gh-pages --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$pages"
+            [ -f "$pages/appcast.xml" ] && printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sdk/bin/sign_update" --ed-key-file - --verify "$pages/appcast.xml"
+          else
+            git init --quiet -b gh-pages "$pages"
+            git -C "$pages" remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          fi
+          python3 .github/scripts/update-appcast.py "$pages/appcast.xml" "$VERSION" "$dmg" "$signature" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/Murmur-${VERSION}.dmg"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sdk/bin/sign_update" --ed-key-file - "$pages/appcast.xml"
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | "$sdk/bin/sign_update" --ed-key-file - --verify "$pages/appcast.xml"
+          cd "$pages"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add appcast.xml
+          git commit --quiet -m "Publish signed update feed for v${VERSION}"
+          git push origin gh-pages
