@@ -8,6 +8,13 @@ set -euo pipefail
 #   version  defaults to CFBundleShortVersionString in Info.plist; CI passes
 #            the git tag without its leading "v".
 # Output: dist/Murmur.app and dist/Murmur-<version>.dmg
+#
+# Environment (all optional):
+#   APPLE_SIGNING_IDENTITY  "Developer ID Application: Name (TEAMID)", already in
+#                           a keychain. Without it the app is signed ad hoc.
+#   SPARKLE_PUBLIC_KEY      base64 public key of the update feed. Without it the
+#                           app has no update feed and offers no update check.
+#   SPARKLE_FEED_URL        defaults to the feed on this repository's Pages site.
 
 cd "$(dirname "$0")/.."
 
@@ -52,6 +59,18 @@ cp Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP/Contents/Info.plist" 2>/dev/null || \
 /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+# Sparkle compares CFBundleVersion, so it has to grow with every release.
+plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
+
+# Updates: Sparkle only starts when the plist names a feed and its public key.
+if [ -n "${SPARKLE_PUBLIC_KEY:-}" ]; then
+    plutil -insert SUFeedURL -string "${SPARKLE_FEED_URL:-https://ronicayu.github.io/murmur/appcast.xml}" "$APP/Contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$SPARKLE_PUBLIC_KEY" "$APP/Contents/Info.plist"
+    plutil -insert SURequireSignedFeed -bool true "$APP/Contents/Info.plist"
+    plutil -insert SUVerifyUpdateBeforeExtraction -bool true "$APP/Contents/Info.plist"
+    plutil -insert SUAllowsAutomaticUpdates -bool false "$APP/Contents/Info.plist"
+    plutil -insert SUSendProfileInfo -bool false "$APP/Contents/Info.plist"
+fi
 
 # Copy resources
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
@@ -62,9 +81,33 @@ if [ -d "$BUNDLE" ]; then
     cp -R "$BUNDLE" "$APP/Contents/Resources/"
 fi
 
-# 3. Ad-hoc sign with entitlements
+# Sparkle.framework comes from the package's binary artifact.
+SPARKLE_FRAMEWORK="$(find .build/artifacts/sparkle -type d -name Sparkle.framework -path '*macos-arm64_x86_64*' | head -1)"
+if [ -z "$SPARKLE_FRAMEWORK" ]; then
+    echo "error: Sparkle.framework not found; run 'swift package resolve'" >&2
+    exit 1
+fi
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$SPARKLE_FRAMEWORK" "$APP/Contents/Frameworks/Sparkle.framework"
+
+# 3. Sign with entitlements
 echo "→ Signing..."
-codesign --force --deep --sign - --entitlements Murmur.entitlements "$APP"
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+    # Developer ID, hardened runtime, inside out: Apple rejects a bundle whose
+    # nested code was signed by a later --deep pass or without a timestamp.
+    SPARKLE_B="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
+    sign() { codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" "$@"; }
+    for nested in "$SPARKLE_B/XPCServices/Installer.xpc" "$SPARKLE_B/XPCServices/Downloader.xpc" \
+                  "$SPARKLE_B/Autoupdate" "$SPARKLE_B/Updater.app"; do
+        [ -e "$nested" ] && sign "$nested"
+    done
+    sign "$APP/Contents/Frameworks/Sparkle.framework"
+    sign "$APP/Contents/MacOS/MurmurEngine"
+    sign --entitlements Murmur.entitlements "$APP"
+    codesign --verify --deep --strict --verbose=2 "$APP"
+else
+    codesign --force --deep --sign - --entitlements Murmur.entitlements "$APP"
+fi
 
 # 4. Create DMG with Applications shortcut (drag-to-install)
 echo "→ Creating DMG..."
@@ -77,6 +120,9 @@ rm -f "dist/Murmur-${VERSION}.dmg"
 hdiutil create -volname "Murmur" -srcfolder dist/dmg-stage \
     -ov -format UDZO "dist/Murmur-${VERSION}.dmg" 2>/dev/null
 rm -rf dist/dmg-stage
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+    codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "dist/Murmur-${VERSION}.dmg"
+fi
 
 echo ""
 echo "Done!"

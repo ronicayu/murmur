@@ -6,6 +6,7 @@ struct MurmurApp: App {
     @StateObject private var modelManager: ModelManager
     @StateObject private var coordinator: AppCoordinator
     @StateObject private var historyService: TranscriptionHistoryService
+    @StateObject private var updateService = UpdateService()
     @State private var settingsWindow: NSWindow?
     @State private var onboardingWindow: NSWindow?
     @State private var recentHistoryWindow: NSWindow?
@@ -68,7 +69,8 @@ struct MurmurApp: App {
                 onOpenSettings: { showSettings() },
                 onOpenTranscription: { showTranscriptionWindow() },
                 onOpenRecentHistory: { showRecentHistory() },
-                onSetUpDictation: { showDictationSetUp() }
+                onSetUpDictation: { showDictationSetUp() },
+                updateService: updateService
             )
         } label: {
             Label(coordinator.state.menuBarAccessibilityName, systemImage: menuBarIconName)

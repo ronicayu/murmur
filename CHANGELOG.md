@@ -8,6 +8,9 @@
 
 ## [Unreleased]
 
+### Added
+- **Murmur can update itself.** A new **Check for Updates…** entry in the menu bar menu looks for a newer version, and Sparkle checks in the background once you agree. Updates come as signed, Apple-notarized DMGs, and Murmur checks each one against its own public key before installing it. On a Mac where you cannot write to `/Applications`, an update needs no administrator password as long as you own Murmur. See `docs/updates.md`.
+
 ### Privacy
 - **Transcripts no longer go into the system log in readable form.** The first 200 characters of every transcription, the text of rejected decodes, and (with Undo on) the whole inserted text were logged as public. The unified log is kept for days and any administrator, sysdiagnose or Console can read it. They are now private (redacted unless private logging is turned on); the state log gives only the length of the inserted text.
 - **Dictated text on the clipboard is marked transient and concealed.** Clipboard managers and history tools that follow the nspasteboard.org convention (Raycast, Paste, Maccy, password managers) no longer keep a copy of every dictation.
