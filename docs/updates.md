@@ -19,6 +19,37 @@ the background once the user agrees at the second launch.
 Without the Apple secrets the workflow still builds a DMG, signed ad hoc and
 with no update feed. Such a build has no **Check for Updates…** entry.
 
+## Updates without administrator rights
+
+Sparkle installs an update by replacing the whole `Murmur.app`, so it needs
+write access to the folder that holds the app. On a standard account
+`/Applications` belongs to `root:admin` and Sparkle asks for a password.
+
+When that happens **and** the user owns `Murmur.app` itself, Murmur installs
+the update by exchanging the bundle's `Contents` folder instead. Writing inside
+a user-owned bundle needs no elevation. This is the same design as
+`markdown-editor`, in `Services/SelfUpdate.swift` and `Services/UpdateService.swift`.
+
+1. Sparkle checks the signed feed and shows its normal "update available"
+   window. If the user chooses **Install**, Murmur downloads the DMG itself into
+   `~/Library/Caches/com.murmur.app/SelfUpdate/` (on the app's volume).
+2. Before anything is mounted, the DMG's `sparkle:edSignature` is checked
+   against the app's `SUPublicEDKey`. The DMG is then mounted read-only and the
+   one app with Murmur's bundle identifier is copied out.
+3. The copy must have the version the feed advertises and be newer than the
+   running one, must carry an update key, and must satisfy the running app's
+   designated requirement (same identifier and Developer ID team) under strict
+   nested-code validation.
+4. When the user restarts, or at the next quit, `renamex_np(RENAME_SWAP)`
+   exchanges `Contents` in one step. The result is checked in place and swapped
+   back if the check fails. A small helper reopens the app after it exits. The
+   replaced contents are deleted at the next launch.
+
+Sparkle installs as usual when it can already write the app's folder, when the
+bundle is not user-owned or is locked, when the app is ad-hoc signed, when the
+feed item is a delta or a package, or when the stage folder is on another
+volume.
+
 ## Set-up (once)
 
 Repository secrets: `APPLE_CERTIFICATE` (base64 of the Developer ID
