@@ -257,7 +257,7 @@ Murmur/
 Built with Swift Package Manager. Dependencies:
 
 - [HotKey](https://github.com/soffes/HotKey) (0.2.1+) — Global keyboard shortcuts
-- [onnxruntime-swift-package-manager](https://github.com/microsoft/onnxruntime-swift-package-manager) (1.24+) — ONNX Runtime, linked by the vendored sherpa-onnx library
+- [ONNX Runtime](https://onnxruntime.ai) 1.24.2 (binary release archive, pinned by checksum in `Package.swift`) — linked by the vendored sherpa-onnx library
 
 ```bash
 cd Murmur

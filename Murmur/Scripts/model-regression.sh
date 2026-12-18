@@ -22,7 +22,7 @@ if [ ! -f "$MODEL_DIR/decoder.int8.onnx" ]; then
 fi
 
 SHERPA=vendor/sherpa-onnx.xcframework/macos-arm64_x86_64
-ORT_DIR="$PWD/.build/artifacts/onnxruntime-swift-package-manager/onnxruntime/onnxruntime.xcframework/macos-arm64_x86_64"
+ORT_DIR="$PWD/.build/artifacts/murmur/onnxruntime/onnxruntime.xcframework/macos-arm64_x86_64"
 if [ ! -d "$ORT_DIR/onnxruntime.framework" ]; then
     swift package resolve
 fi

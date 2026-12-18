@@ -11,9 +11,19 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/soffes/HotKey.git", from: "0.2.1"),
-        .package(url: "https://github.com/microsoft/onnxruntime-swift-package-manager", from: "1.20.0"),
     ],
     targets: [
+        // ONNX Runtime 1.24.2, the unmodified archive from Microsoft's release
+        // (MIT licence inside). The official Swift package that used to deliver
+        // it is no longer on GitHub, and its download host has a broken
+        // certificate, so a copy sits on this repository's release
+        // `deps-onnxruntime-1.24.2`. The checksum is the one Microsoft's
+        // package pinned.
+        .binaryTarget(
+            name: "onnxruntime",
+            url: "https://github.com/ronicayu/murmur/releases/download/deps-onnxruntime-1.24.2/pod-archive-onnxruntime-c-1.24.2.zip",
+            checksum: "f7100a992d2a8135168c8afd831e6a58b465349101982aa58b3e11d36e600b54"
+        ),
         .binaryTarget(
             name: "SherpaOnnxC",
             path: "vendor/sherpa-onnx.xcframework"
@@ -24,7 +34,7 @@ let package = Package(
                 "HotKey",
                 // No Swift code imports this. The vendored sherpa-onnx static
                 // library needs the ONNX Runtime symbols at link time.
-                .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager"),
+                "onnxruntime",
                 "SherpaOnnxC",
             ],
             path: ".",
@@ -41,7 +51,7 @@ let package = Package(
         .executableTarget(
             name: "MurmurEngine",
             dependencies: [
-                .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager"),
+                "onnxruntime",
                 "SherpaOnnxC",
             ],
             path: "EngineHelper",
