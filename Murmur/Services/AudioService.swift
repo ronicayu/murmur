@@ -134,6 +134,15 @@ final class AudioService: AudioServiceProtocol {
         lock.unlock()
     }
 
+    /// Whether the VAD says speech is going on. nil when no VAD is active for
+    /// the current recording.
+    var isSpeechOngoing: Bool? {
+        lock.lock()
+        let active = vadActive ? vad : nil
+        lock.unlock()
+        return active?.isCurrentlySpeech
+    }
+
     /// Inject (or clear) the VAD service used by the next recording.
     /// Pass nil to disable VAD entirely and revert to the RMS gate.
     func setVad(_ vad: VadService?) {

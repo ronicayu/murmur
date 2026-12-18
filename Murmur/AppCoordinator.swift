@@ -497,18 +497,33 @@ final class AppCoordinator: ObservableObject {
     /// The user is still finishing the last syllable when the key comes up.
     /// With the model measured on sentences ending in a particle (吗/呢/吧/啊),
     /// cutting 0-50 ms off the end kept it 11/12, 200 ms 6/12, 250 ms+ 0/12.
-    static let defaultKeyReleaseTail: Duration = .milliseconds(300)
+    /// `KeyReleaseTail` lets the VAD decide how long to keep recording.
 
-    /// How long a key release keeps recording. Tests shorten or record it.
-    var keyReleaseTail: Duration = AppCoordinator.defaultKeyReleaseTail
+    /// Wait, clock and speech reading for the tail. Tests replace them.
     var sleepForTail: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    var tailClock: () -> Duration = {
+        let origin = ContinuousClock.now
+        return { ContinuousClock.now - origin }
+    }()
+    lazy var tailSpeechReading: () -> Bool? = { [audio] in audio.isSpeechOngoing }
+
+    private func waitOutKeyReleaseTail() async {
+        var tail = KeyReleaseTail()
+        let release = tailClock()
+        while !Task.isCancelled {
+            let elapsed = tailClock() - release
+            if tail.step(elapsed: elapsed, isSpeech: tailSpeechReading()) == .stop { return }
+            await sleepForTail(KeyReleaseTail.pollInterval)
+        }
+    }
+
     /// Replaces the audio engine's stop (tests only).
     var stopRecordingOverride: (() async throws -> URL)?
 
     /// Stop the audio engine and return the recording, giving up after 5 s.
     /// The tail wait comes first and is not part of that limit.
     private func stopAudioCapture(trigger: StopTrigger) async throws -> URL {
-        if trigger == .keyRelease { await sleepForTail(keyReleaseTail) }
+        if trigger == .keyRelease { await waitOutKeyReleaseTail() }
         let stopOverride = stopRecordingOverride
         return try await withTimeout(seconds: 5, operation: "stop recording", onLateCompletion: { result in
             // Nobody is waiting for this recording any more.
