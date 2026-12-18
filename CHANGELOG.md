@@ -8,6 +8,10 @@
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-18
+
+Murmur is signed with a Developer ID and notarized by Apple, so macOS opens it without a warning, and it can update itself. The last short word of a sentence (吗, 呢, 吧) is no longer cut off when you let go of the key, so questions keep their question mark. Transcripts stay out of the system log and clipboard history, and dictation works while a file is transcribed.
+
 ### Added
 - **Murmur can update itself.** A new **Check for Updates…** entry in the menu bar menu looks for a newer version, and Sparkle checks in the background once you agree. Updates come as signed, Apple-notarized DMGs, and Murmur checks each one against its own public key before installing it. On a Mac where you cannot write to `/Applications`, an update needs no administrator password as long as you own Murmur. See `docs/updates.md`.
 
