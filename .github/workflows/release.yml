@@ -31,13 +31,26 @@ jobs:
         working-directory: Murmur
         run: swift test
 
-      # The script builds, assembles, signs and packages; it is the same one
-      # used for local release builds.
-      - name: Build app bundle and DMG
+      # The script builds, assembles, signs and packages; the signing identity
+      # comes from repo secrets (Developer ID Application), set up in a
+      # temporary keychain by .github/scripts/sign-macos.sh.
+      - name: Build, sign app bundle and DMG
         working-directory: Murmur
         env:
           VERSION: ${{ steps.version.outputs.VERSION }}
-        run: ./Scripts/build-release.sh "$VERSION"
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash ../.github/scripts/sign-macos.sh
+
+      - name: Notarize and staple DMG
+        working-directory: Murmur
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bash ../.github/scripts/notarize-macos.sh "dist/Murmur-${{ steps.version.outputs.VERSION }}.dmg"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2

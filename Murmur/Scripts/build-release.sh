@@ -62,9 +62,25 @@ if [ -d "$BUNDLE" ]; then
     cp -R "$BUNDLE" "$APP/Contents/Resources/"
 fi
 
-# 3. Ad-hoc sign with entitlements
+# 3. Sign with entitlements. With MURMUR_SIGN_IDENTITY set to a Developer ID
+# Application identity (CI release builds), sign for distribution with the
+# hardened runtime and secure timestamps; otherwise ad-hoc, as before.
 echo "→ Signing..."
-codesign --force --deep --sign - --entitlements Murmur.entitlements "$APP"
+SIGN_IDENTITY="${MURMUR_SIGN_IDENTITY:--}"
+sign_target() {
+    local target="$1"
+    if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then
+        codesign --force --options runtime --timestamp \
+            --sign "$SIGN_IDENTITY" --entitlements Murmur.entitlements "$target"
+    else
+        codesign --force --sign - --entitlements Murmur.entitlements "$target"
+    fi
+}
+# Inner targets first, then the bundle; no --deep (deprecated, and the bundle
+# has no nested code beyond the two executables).
+sign_target "$APP/Contents/MacOS/MurmurEngine"
+sign_target "$APP/Contents/MacOS/Murmur"
+sign_target "$APP"
 
 # 4. Create DMG with Applications shortcut (drag-to-install)
 echo "→ Creating DMG..."
