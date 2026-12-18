@@ -5,9 +5,9 @@ import Foundation
 ///
 /// With a VAD: keep recording while it reports speech, but at least `minimum`
 /// (audio still in the tap pipeline, utterances too short to open a segment)
-/// and at most `maximum` .
-/// The VAD reports "not speech" only after its own min-silence window, which is
-/// the padding after the last sound; no extra window is added here.
+/// and at most `maximum`. Silero's speech flag turns off about 330 ms after
+/// the last sound (its 250 ms min-silence window plus one frame), which is the
+/// padding after the speech; no extra window is added here.
 /// Without a VAD: a fixed `fallback`.
 struct KeyReleaseTail {
     static let minimum: Duration = .milliseconds(100)

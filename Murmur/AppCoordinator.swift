@@ -497,9 +497,8 @@ final class AppCoordinator: ObservableObject {
     /// The user is still finishing the last syllable when the key comes up.
     /// With the model measured on sentences ending in a particle (吗/呢/吧/啊),
     /// cutting 0-50 ms off the end kept it 11/12, 200 ms 6/12, 250 ms+ 0/12.
-    /// `KeyReleaseTail` lets the VAD decide how long to keep recording.
-
-    /// Wait, clock and speech reading for the tail. Tests replace them.
+    /// `KeyReleaseTail` decides how long to keep recording; the wait, clock and
+    /// speech reading below are replaced in tests.
     var sleepForTail: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     var tailClock: () -> Duration = {
         let origin = ContinuousClock.now
