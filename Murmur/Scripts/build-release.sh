@@ -104,11 +104,12 @@ sign_target() {
         codesign --force --sign - --entitlements Murmur.entitlements "$target"
     fi
 }
-# Sparkle's nested code carries Sparkle's own entitlements (none), so it is
-# signed without ours.
+# Sparkle's nested code keeps Sparkle's own entitlements (Downloader.xpc has
+# some), never ours.
 sign_nested() {
     if [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]]; then
-        codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$1"
+        codesign --force --options runtime --timestamp --preserve-metadata=entitlements \
+            --sign "$SIGN_IDENTITY" "$1"
     else
         codesign --force --sign - "$1"
     fi
