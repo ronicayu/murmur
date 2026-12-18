@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       # Third-party actions are pinned to a commit: this job can write
       # releases, and a tag can be moved to different code.
