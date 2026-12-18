@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Murmur Updates</title>
+    <link>https://github.com/ronicayu/murmur/releases</link>
+    <description>Signed Murmur updates.</description>
+    <language>en</language>
+    <item>
+      <title>Murmur 0.5.2</title>
+      <pubDate>Fri, 18 Dec 2026 08:25:01 +0000</pubDate>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/ronicayu/murmur/releases/download/v0.5.2/Murmur-0.5.2.dmg" length="27705574" type="application/x-apple-diskimage" sparkle:version="0.5.2" sparkle:shortVersionString="0.5.2" sparkle:edSignature="vMdwxOVQ8XOy+5F4GzPGd8nOCJCLu63d81ZKk+DWNjGqcHCHoaMJ0LQ/tFUPpRhxwVhjtK7HaS6zKV9laApBDQ=="></enclosure>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: QYWENU5gOtgaZwvRhino9r6pztvOOyYVOyQFZvCOzWTPIjZCpAO9yN+xrH8djIHjFjre2XCkBsFGCH0GPt26DA==
+length: 1111
+-->
