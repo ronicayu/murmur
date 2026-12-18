@@ -42,12 +42,13 @@ struct MurmurApp: App {
 
         // Silero VAD drives the post-record silence gate and hands-free
         // auto-stop in AudioService — gated by both the user toggle (`useVAD`)
-        // and on-disk presence of the model file. ModelManager's init
-        // downgrades the toggle when the model is missing, so the flag is
-        // honest at launch.
+        // and on-disk presence of the model file; `useVAD` is false while the
+        // files are missing. A missing model is downloaded in the background
+        // and attached through `committedUseVADChange` when it arrives.
         if mm.useVAD {
             Self.attachVAD(modelManager: mm, coord: coord)
         }
+        Task { await mm.downloadVADIfWanted() }
 
 
 
@@ -122,8 +123,7 @@ struct MurmurApp: App {
 
     /// Hand AudioService a Silero VAD detector. Caller is responsible for
     /// gating on `mm.useVAD`. Safe to call repeatedly. If the model file is
-    /// missing the call no-ops (the toggle should already be OFF in that case
-    /// via the init downgrade logic).
+    /// missing the call no-ops (`useVAD` is false while the files are missing).
     static func attachVAD(modelManager mm: ModelManager, coord: AppCoordinator) {
         let vadFile = mm.auxiliaryModelDirectory(.sileroVad)
             .appendingPathComponent("onnx/model.onnx")

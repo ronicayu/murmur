@@ -805,3 +805,160 @@ final class AuxiliaryDownloadFlowTests: XCTestCase {
         )
     }
 }
+
+// MARK: - Silero VAD default
+
+@MainActor
+final class VadDefaultTests: XCTestCase {
+
+    private var root: URL!
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+    private var vadFetches = 0
+    private var failVad = false
+
+    private let vadData = Data("vad model".utf8)
+    private func content(_ path: String) -> Data { Data("content of \(path)".utf8) }
+    private let lfsPaths: Set<String> = ["conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx"]
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        root = try makeTempDirectory("vad-default")
+        suiteName = "murmur-vad-default-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+        defaults.removePersistentDomain(forName: suiteName)
+        try super.tearDownWithError()
+    }
+
+    private func makeManager() -> ModelManager {
+        ModelManager(applicationSupport: root, defaults: defaults)
+    }
+
+    private var vadDirectory: URL {
+        root.appendingPathComponent(AuxiliaryModel.sileroVad.modelSubdirectory)
+    }
+
+    private func plantVad() throws {
+        try write(vadData, to: "onnx/model.onnx", in: vadDirectory)
+    }
+
+    /// A manager whose speech model is installed and whose downloader serves
+    /// the VAD model (or fails, when `failVad` is set).
+    private func installedManager() throws -> ModelManager {
+        let manager = makeManager()
+        let modelDir = root.appendingPathComponent("speech-model")
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        for path in ModelBackend.qwen3.requiredFiles { try write(content(path), to: path, in: modelDir) }
+        manager.__testing_setModelDirectory(modelDir, for: .qwen3)
+
+        let modelListing = json(ModelBackend.qwen3.requiredFiles.map {
+            listingEntry($0, content($0), lfs: lfsPaths.contains($0))
+        })
+        let vadListing = json([listingEntry("onnx/model.onnx", vadData, lfs: true)])
+        let destination = vadDirectory.appendingPathComponent("onnx/model.onnx").path
+        let owner = self
+        var environment = ModelManager.DownloadEnvironment()
+        environment.pinnedChecksums = [:]
+        environment.fetchListing = { url in
+            if url.absoluteString.contains("silero") {
+                owner.vadFetches += 1
+                if owner.failVad { throw URLError(.notConnectedToInternet) }
+                return vadListing
+            }
+            return modelListing
+        }
+        environment.makeProcess = { _ in
+            shell("mkdir -p \"$(dirname \"$1\")\" && printf '%s' \"$2\" > \"$1\"", [destination, "vad model"])
+        }
+        manager.__testing_setDownloadEnvironment(environment)
+        manager.refreshState()
+        return manager
+    }
+
+    func test_neverChose_filesPresent_isOn() throws {
+        try plantVad()
+        // Manifest-less files still count as present for the launch flag.
+        XCTAssertTrue(makeManager().useVAD)
+    }
+
+    func test_explicitOff_filesPresent_staysOff() throws {
+        try plantVad()
+        defaults.set(false, forKey: "useVAD")
+        XCTAssertFalse(makeManager().useVAD)
+    }
+
+    func test_filesMissing_doesNotOverwriteTheStoredChoice() {
+        defaults.set(true, forKey: "useVAD")
+        let manager = makeManager()
+        XCTAssertFalse(manager.useVAD)
+        XCTAssertEqual(defaults.object(forKey: "useVAD") as? Bool, true)
+
+        let fresh = UserDefaults(suiteName: suiteName + "-b")!
+        defer { fresh.removePersistentDomain(forName: suiteName + "-b") }
+        _ = ModelManager(applicationSupport: root, defaults: fresh)
+        XCTAssertNil(fresh.object(forKey: "useVAD"), "never chose must stay distinguishable")
+    }
+
+    func test_mainDownload_alsoDownloadsVad_andTurnsItOn() async throws {
+        let manager = try installedManager()
+        manager.__testing_setState(.notDownloaded)
+        var committed: [Bool] = []
+        let sub = manager.committedUseVADChange.sink { committed.append($0) }
+        defer { sub.cancel() }
+
+        try await manager.download()
+
+        XCTAssertEqual(manager.state, .ready)
+        XCTAssertTrue(manager.isAuxiliaryDownloaded(.sileroVad))
+        XCTAssertTrue(manager.useVAD)
+        XCTAssertEqual(committed, [true])
+    }
+
+    func test_vadFailure_doesNotFailTheMainDownload() async throws {
+        let manager = try installedManager()
+        manager.__testing_setState(.notDownloaded)
+        failVad = true
+
+        try await manager.download()
+
+        XCTAssertEqual(manager.state, .ready)
+        XCTAssertFalse(manager.useVAD)
+        XCTAssertFalse(manager.isAuxiliaryDownloaded(.sileroVad))
+    }
+
+    func test_mainDownload_explicitOff_skipsVad() async throws {
+        let manager = try installedManager()
+        manager.__testing_setState(.notDownloaded)
+        defaults.set(false, forKey: "useVAD")
+
+        try await manager.download()
+
+        XCTAssertEqual(vadFetches, 0)
+        XCTAssertFalse(manager.useVAD)
+    }
+
+    func test_launch_modelPresent_vadMissing_wanted_downloadsInBackground() async throws {
+        let manager = try installedManager()
+        manager.__testing_setState(.ready)
+        XCTAssertFalse(manager.useVAD)
+
+        await manager.downloadVADIfWanted()
+
+        XCTAssertTrue(manager.isAuxiliaryDownloaded(.sileroVad))
+        XCTAssertTrue(manager.useVAD)
+        XCTAssertNil(defaults.object(forKey: "useVAD"), "the default is not written as a choice")
+    }
+
+    func test_launch_modelMissing_doesNotDownloadVad() async throws {
+        let manager = try installedManager()
+        manager.__testing_setState(.notDownloaded)
+
+        await manager.downloadVADIfWanted()
+
+        XCTAssertEqual(vadFetches, 0)
+    }
+}
