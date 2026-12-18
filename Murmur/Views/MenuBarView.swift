@@ -8,6 +8,8 @@ struct MenuBarView: View {
     var onOpenTranscription: () -> Void = {}
     var onOpenRecentHistory: () -> Void = {}
     var onSetUpDictation: () -> Void = {}
+    /// Nil in a build that cannot update itself, which hides the menu entry.
+    var updateService: UpdateService?
 
     /// Dictation cannot work yet: Accessibility was skipped at onboarding or
     /// taken away since. Read again each time the menu opens.
@@ -54,6 +56,16 @@ struct MenuBarView: View {
             .padding(.vertical, 4)
 
             sectionDivider
+
+            if let updateService, updateService.isAvailable {
+                menuButton(icon: "arrow.triangle.2.circlepath", label: "Check for Updates…") {
+                    updateService.checkForUpdates()
+                }
+                .disabled(!updateService.canCheckForUpdates)
+                .padding(.vertical, 4)
+
+                sectionDivider
+            }
 
             // ── Quit ──
             menuButton(icon: "power", label: "Quit Murmur") {
