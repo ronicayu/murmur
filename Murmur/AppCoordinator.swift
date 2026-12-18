@@ -402,7 +402,7 @@ final class AppCoordinator: ObservableObject {
             // The press that follows a queued recording takes it back.
             pendingRecording = false
             guard state == .recording else { return }
-            await stopAndTranscribe()
+            await stopAndTranscribe(trigger: .keyRelease)
 
         case .cancelRecording:
             pendingRecording = false
@@ -491,15 +491,47 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
+    /// What ended the recording. Only a key release keeps recording a moment longer.
+    enum StopTrigger { case keyRelease, autoStop }
+
+    /// The user is still finishing the last syllable when the key comes up.
+    /// With the model measured on sentences ending in a particle (吗/呢/吧/啊),
+    /// cutting 0-50 ms off the end kept it 11/12, 200 ms 6/12, 250 ms+ 0/12.
+    /// `KeyReleaseTail` decides how long to keep recording; the wait, clock and
+    /// speech reading below are replaced in tests.
+    var sleepForTail: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    var tailClock: () -> Duration = {
+        let origin = ContinuousClock.now
+        return { ContinuousClock.now - origin }
+    }()
+    lazy var tailSpeechReading: () -> Bool? = { [audio] in audio.isSpeechOngoing }
+
+    private func waitOutKeyReleaseTail() async {
+        var tail = KeyReleaseTail()
+        let release = tailClock()
+        while !Task.isCancelled {
+            let elapsed = tailClock() - release
+            if tail.step(elapsed: elapsed, isSpeech: tailSpeechReading()) == .stop { return }
+            await sleepForTail(KeyReleaseTail.pollInterval)
+        }
+    }
+
+    /// Replaces the audio engine's stop (tests only).
+    var stopRecordingOverride: (() async throws -> URL)?
+
     /// Stop the audio engine and return the recording, giving up after 5 s.
-    private func stopAudioCapture() async throws -> URL {
-        try await withTimeout(seconds: 5, operation: "stop recording", onLateCompletion: { result in
+    /// The tail wait comes first and is not part of that limit.
+    private func stopAudioCapture(trigger: StopTrigger) async throws -> URL {
+        if trigger == .keyRelease { await waitOutKeyReleaseTail() }
+        let stopOverride = stopRecordingOverride
+        return try await withTimeout(seconds: 5, operation: "stop recording", onLateCompletion: { result in
             // Nobody is waiting for this recording any more.
             if case .success(let wav) = result {
                 try? FileManager.default.removeItem(at: wav)
             }
         }) {
-            try await self.audio.stopRecording()
+            if let stopOverride { return try await stopOverride() }
+            return try await self.audio.stopRecording()
         }
     }
 
@@ -549,7 +581,7 @@ final class AppCoordinator: ObservableObject {
                     // hotkey thinks we're still recording and the next
                     // press emits .stopRecording (a no-op).
                     self.hotkey.notifyRecordingStopped()
-                    await self.stopAndTranscribe()
+                    await self.stopAndTranscribe(trigger: .autoStop)
                 }
             }
 
@@ -592,7 +624,7 @@ final class AppCoordinator: ObservableObject {
                     guard self.state == .recording else { return }
                     Self.log.info("Auto-stop fired (streaming)")
                     self.hotkey.notifyRecordingStopped()
-                    await self.stopAndTranscribeStreaming()
+                    await self.stopAndTranscribeStreaming(trigger: .autoStop)
                 }
             }
 
@@ -621,7 +653,7 @@ final class AppCoordinator: ObservableObject {
         }
     }
 
-    private func stopAndTranscribeStreaming() async {
+    private func stopAndTranscribeStreaming(trigger: StopTrigger) async {
         // Stop-to-final-text clock starts the moment the user stops speaking.
         let stopRequestedAt = Date()
         audioLevelTask?.cancel()
@@ -638,7 +670,7 @@ final class AppCoordinator: ObservableObject {
             transition(to: .transcribing)
             pill.show(state: .transcribing)
 
-            let wav = try await stopAudioCapture()
+            let wav = try await stopAudioCapture(trigger: trigger)
             recordedWav = wav
 
             // Pass the full WAV URL to the coordinator for the full-pass
@@ -707,15 +739,15 @@ final class AppCoordinator: ObservableObject {
 
     // MARK: - V1 Stop & Transcribe (unchanged logic, extracted)
 
-    private func stopAndTranscribe() async {
+    private func stopAndTranscribe(trigger: StopTrigger) async {
         if recordingIsStreaming {
-            await stopAndTranscribeStreaming()
+            await stopAndTranscribeStreaming(trigger: trigger)
             return
         }
-        await stopAndTranscribeV1()
+        await stopAndTranscribeV1(trigger: trigger)
     }
 
-    private func stopAndTranscribeV1() async {
+    private func stopAndTranscribeV1(trigger: StopTrigger) async {
         let stopRequestedAt = Date()
         audioLevelTask?.cancel()
         audio.onAutoStop = nil
@@ -726,7 +758,7 @@ final class AppCoordinator: ObservableObject {
             transition(to: .transcribing)
             pill.show(state: .transcribing)
 
-            let wav = try await stopAudioCapture()
+            let wav = try await stopAudioCapture(trigger: trigger)
             // The model detects the spoken language itself; the user's
             // "Languages you speak" only tell it which scripts to expect.
             let (result, delivered) = try await transcribeAndDeliver(wav: wav, hint: spokenLanguagesHint())
@@ -905,6 +937,12 @@ final class AppCoordinator: ObservableObject {
             handleError(mapError(error))
         }
     }
+
+    /// Runs a hotkey event through the real handler.
+    func handleHotkeyEventForTesting(_ event: HotkeyEvent) async { await handleHotkeyEvent(event) }
+
+    /// Runs the stop path of a recording as `trigger` ended it.
+    func stopAndTranscribeForTesting(trigger: StopTrigger) async { await stopAndTranscribe(trigger: trigger) }
 
     /// Puts the coordinator in a dictation state without audio. Assigns directly:
     /// no undo timer, no error auto-recovery, no alert.

@@ -181,8 +181,9 @@ final class ModelManager: ObservableObject {
     /// Whether the Silero VAD model should be wired into the audio
     /// pipelines (live PTT silence gate, hands-free auto-stop, V3
     /// streaming chunk boundaries, long-audio chunking + paragraph
-    /// breaks). OFF by default; flipping ON downloads the ~2 MB model if
-    /// it isn't already on disk. Callers MUST go through `setUseVAD(_:)` —
+    /// breaks). ON by default once the ~2 MB model is on disk (it downloads
+    /// with the speech model); an explicit choice in Settings overrides the
+    /// default. Callers MUST go through `setUseVAD(_:)` —
     /// direct assignment is not exposed so the gating logic (download active,
     /// model not downloaded) runs every time.
     @Published private(set) var useVAD: Bool
@@ -219,6 +220,28 @@ final class ModelManager: ObservableObject {
         defaults.set(newValue, forKey: "useVAD")
         committedUseVADChange.send(newValue)
         return true
+    }
+
+    /// What the user wants: their stored choice, or ON when they never chose.
+    /// Independent of whether the model files exist.
+    var vadWanted: Bool {
+        defaults.object(forKey: "useVAD") as? Bool ?? true
+    }
+
+    /// Downloads Silero VAD when it is wanted and the speech model is
+    /// installed, then turns it on. A failure is logged and leaves dictation
+    /// as it is without VAD (RMS gate, fixed tail); it never reaches the caller.
+    func downloadVADIfWanted() async {
+        guard vadWanted, state == .ready, !auxiliaryManifestIsValid(.sileroVad) else { return }
+        do {
+            try await downloadAuxiliary(.sileroVad)
+        } catch {
+            logger.error("Silero VAD download failed: \(String(describing: error))")
+            return
+        }
+        guard vadWanted, !useVAD else { return }
+        useVAD = true
+        committedUseVADChange.send(true)
     }
 
     /// True while a download or verification is in progress.
@@ -442,18 +465,14 @@ final class ModelManager: ObservableObject {
         self.applicationSupport = applicationSupport
         self.defaults = defaults
 
-        // Downgrade the VAD toggle to OFF if its model is not actually on disk —
-        // guards against stale state when the folder was deleted by hand.
-        let persistedVAD = defaults.bool(forKey: "useVAD")
+        // VAD is active only when wanted and its files exist. A missing folder
+        // (deleted by hand) must not overwrite the stored choice.
         let vadDir = applicationSupport
             .appendingPathComponent(AuxiliaryModel.sileroVad.modelSubdirectory)
         let vadFilesPresent = AuxiliaryModel.sileroVad.requiredFiles.allSatisfy {
             FileManager.default.fileExists(atPath: vadDir.appendingPathComponent($0).path)
         }
-        let effectiveVAD = persistedVAD && vadFilesPresent
-        if persistedVAD && !effectiveVAD {
-            defaults.set(false, forKey: "useVAD")
-        }
+        let effectiveVAD = (defaults.object(forKey: "useVAD") as? Bool ?? true) && vadFilesPresent
         self.useVAD = effectiveVAD
 
         refreshState()
@@ -677,6 +696,8 @@ final class ModelManager: ObservableObject {
         state = .ready
         statusMessage = "Model ready"
         logger.info("Model ready (\(backend.rawValue)): \(files.count) files verified")
+
+        await downloadVADIfWanted()
     }
 
     /// Throws when `cancelDownload()` has run since the download attempt

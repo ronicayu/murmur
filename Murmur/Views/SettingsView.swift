@@ -587,7 +587,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Use Silero voice activity detection")
                         .font(.body)
-                    Text("\(AuxiliaryModel.sileroVad.sizeDescription) additional · "
+                    Text("\(AuxiliaryModel.sileroVad.sizeDescription), downloads with the speech model · "
                          + "More reliable silence detection, and required for "
                          + "hands-free auto-stop.")
                         .font(.caption)
