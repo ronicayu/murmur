@@ -85,4 +85,4 @@ MURMUR_SIGN_IDENTITY="Developer ID Application: …" SPARKLE_PUBLIC_KEY=… \
 Without `MURMUR_SIGN_IDENTITY` the app is signed ad hoc. Notarization runs only
 in CI.
 
-`CFBundleVersion` is the release version, because Sparkle compares it.
+`CFBundleVersion` is the release version, because Sparkle compares it. A pre-release tag `vX.Y.Z-beta.N` is stamped `X.Y.ZbetaN`: Sparkle ignores a `-beta.N` suffix but orders `0.5.3beta1 < 0.5.3beta2 < 0.5.3rc1 < 0.5.3`.

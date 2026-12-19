@@ -60,7 +60,10 @@ cp Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleIconFile AppIcon" "$APP/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 # Sparkle compares CFBundleVersion, so it has to grow with every release.
-plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
+# Its comparator ignores a "-beta.N" suffix (0.5.3 = 0.5.3-beta.1), but orders
+# 0.5.3b1 < 0.5.3b2 < 0.5.3, so a pre-release is stamped that way.
+BUNDLE_VERSION="$(printf '%s' "$VERSION" | sed -E 's/-([a-z]+)\.?([0-9]*)$/\1\2/')"
+plutil -replace CFBundleVersion -string "$BUNDLE_VERSION" "$APP/Contents/Info.plist"
 
 # Updates: Sparkle only starts when the plist names a feed and its public key.
 if [ -n "${SPARKLE_PUBLIC_KEY:-}" ]; then
